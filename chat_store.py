@@ -10,7 +10,7 @@ import zipfile
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import zstandard
@@ -26,6 +26,7 @@ class Rollout:
     thread_id: str
     segment_id: str
     meta: dict
+    backup: dict
     modified: float
     archived: bool
 
@@ -91,7 +92,10 @@ def read_rollout(path: Path, archived: bool) -> Rollout:
         raise ValueError("Missing thread ID")
     # Continuation filenames carry the stable thread ID followed by the segment ID.
     segment_id = (ids.group(2) or ids.group(1)) if ids else thread_id
-    return Rollout(path, thread_id.lower(), segment_id.lower(), meta, path.stat().st_mtime, archived)
+    backup = header.get("chat_exporter")
+    if not isinstance(backup, dict):
+        backup = {}
+    return Rollout(path, thread_id.lower(), segment_id.lower(), meta, backup, path.stat().st_mtime, archived)
 
 
 def index_names(home: Path) -> dict[str, dict]:
@@ -186,16 +190,18 @@ def scan_chats(home: Path) -> Library:
         title = (
             clean_text(row.get("name"))
             or clean_text(indexed.get("thread_name"))
+            or clean_text(rollout.backup.get("title"))
             or clean_text(row.get("title"))
             or clean_text(row.get("first_user_message"))
             or "Untitled chat"
         )
         originator = clean_text(rollout.meta.get("originator") or row.get("originator")).lower()
-        app = "Work" if originator == "codex_work_desktop" else "Codex"
+        app = "Work" if originator == "codex_work_desktop" or rollout.backup.get("app") == "Work" else "Codex"
         updated = (
             (row.get("updated_at_ms") or 0) / 1000
             or row.get("updated_at")
             or index_timestamp(indexed.get("updated_at"))
+            or index_timestamp(rollout.backup.get("updated_at"))
             or rollout.modified
         )
         chats.append(Chat(title[:200], app, updated, rollout))
@@ -206,6 +212,8 @@ def history_parts(rollout: Rollout, segments: dict[str, Rollout]) -> list[tuple[
     parts = [(rollout, None)]
     seen = {rollout.segment_id}
     while base := rollout.meta.get("history_base"):
+        if not isinstance(base, dict):
+            raise ValueError("This chat has invalid linked history metadata.")
         source_id = str(base.get("thread_id", "")).lower()
         cutoff = base.get("end_byte_offset")
         if source_id in seen or source_id not in segments or not isinstance(cutoff, int) or cutoff <= 0:
@@ -267,32 +275,55 @@ def chat_message(record: dict) -> tuple[str, str] | None:
     return (role.capitalize(), message) if message else None
 
 
-def export_chat(chat: Chat, library: Library, destination: Path) -> None:
+def write_chat(archive: zipfile.ZipFile, chat: Chat, library: Library, prefix: str) -> None:
+    parts = history_parts(chat.rollout, library.segments)
+    metadata = {
+        "id": chat.id,
+        "title": chat.title,
+        "app": chat.app,
+        "updated_at": datetime.fromtimestamp(chat.updated, timezone.utc).isoformat(),
+        "archived": chat.rollout.archived,
+    }
+    archive.writestr(prefix + "chat.json", json.dumps(metadata, ensure_ascii=True, indent=2) + "\n")
+    with tempfile.TemporaryFile() as transcript:
+        transcript.write(f"# {chat.title}\n\n{chat.app} chat · {chat.id}\n".encode("utf-8"))
+        message_count = 0
+        with archive.open(prefix + "history.jsonl", "w", force_zip64=True) as raw:
+            for line in history_lines(parts):
+                raw.write(line)
+                message = chat_message(json_record(line))
+                if message:
+                    role, content = message
+                    transcript.write(f"\n## {role}\n\n{content}\n".encode("utf-8"))
+                    message_count += 1
+        if not message_count:
+            transcript.write(b"\nNo readable messages were found. See history.jsonl for the saved records.\n")
+        transcript.seek(0)
+        with archive.open(prefix + "transcript.md", "w", force_zip64=True) as output:
+            while block := transcript.read(1024 * 1024):
+                output.write(block)
+
+
+def export_chats(chats: list[Chat], library: Library, destination: Path) -> None:
+    if not chats:
+        raise ValueError("Choose at least one chat to export.")
     if destination.suffix.lower() != ".zip":
         raise ValueError("Choose a filename ending in .zip.")
-    parts = history_parts(chat.rollout, library.segments)
     # Build beside the destination so a failed export leaves any existing ZIP intact.
     with tempfile.NamedTemporaryFile(dir=destination.parent, suffix=".tmp", delete=False) as temp:
         temporary = Path(temp.name)
     try:
-        with tempfile.TemporaryFile() as transcript:
-            transcript.write(f"# {chat.title}\n\n{chat.app} chat · {chat.id}\n".encode("utf-8"))
-            message_count = 0
-            with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
-                with archive.open("history.jsonl", "w", force_zip64=True) as raw:
-                    for line in history_lines(parts):
-                        raw.write(line)
-                        message = chat_message(json_record(line))
-                        if message:
-                            role, content = message
-                            transcript.write(f"\n## {role}\n\n{content}\n".encode("utf-8"))
-                            message_count += 1
-                if not message_count:
-                    transcript.write(b"\nNo readable messages were found. See history.jsonl for the saved records.\n")
-                transcript.seek(0)
-                with archive.open("transcript.md", "w", force_zip64=True) as output:
-                    while block := transcript.read(1024 * 1024):
-                        output.write(block)
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as archive:
+            for chat in chats:
+                prefix = f"chats/{chat.id}/" if len(chats) > 1 else ""
+                try:
+                    write_chat(archive, chat, library, prefix)
+                except (OSError, ValueError, zstandard.ZstdError) as error:
+                    raise ValueError(f"Could not export “{chat.title}”. {error}") from error
         os.replace(temporary, destination)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+def export_chat(chat: Chat, library: Library, destination: Path) -> None:
+    export_chats([chat], library, destination)

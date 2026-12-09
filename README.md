@@ -1,21 +1,30 @@
 # Codex Local Chats Exporter
 
-Export an individual Codex or ChatGPT Work chat to a ZIP. This portable Windows app finds active and archived chats saved on your computer, including compressed history. It works offline and reads the chat store without modifying it.
+Back up and restore locally saved Codex and ChatGPT Work chats with a portable Windows app. It works offline with active and archived chats, including compressed and linked history.
 
 [**Download for Windows (x64)**](https://github.com/im24a-gesztelyif/CodexLocalChatsExporter/releases/latest/download/CodexLocalChatsExporter-windows-x64.zip) · [Release notes and checksum](https://github.com/im24a-gesztelyif/CodexLocalChatsExporter/releases/latest)
 
 ![The exporter showing example Codex and Work chats with a search field and an Export ZIP button](docs/screenshot.png)
 
-## Export a chat
+## Export chats
 
 1. Extract the downloaded ZIP and open `CodexLocalChatsExporter.exe`. No installation or Python setup is required.
-2. Find your chat by title, app, or chat ID. Click **Refresh** to rescan after starting or archiving a chat.
-3. Select the chat, click **Export ZIP**, and choose where to save it.
+2. Find chats by title, app, or chat ID. Ctrl-click individual rows or Shift-click a range.
+3. Click **Export Selected** or **Export All** and choose where to save the ZIP. Export All includes every listed local chat, regardless of the search filter.
 
 | File | Contents |
 | --- | --- |
 | `transcript.md` | Readable user and assistant messages in Markdown. |
 | `history.jsonl` | Saved chat records, including retained earlier history for linked chats. These records may contain prompts, tool output, file paths, and other private details. Review the ZIP before sharing it. |
+| `chat.json` | Chat ID, title, app, date, and archive status for later import. |
+
+A bulk ZIP stores each chat in a separate folder named after its ID.
+
+## Import a backup
+
+Click **Import ZIP** and select a single-chat or bulk ZIP made by this app. It restores missing chats into the local Codex store, skips IDs already present, and refreshes the list. The first release did not record archive status, so its ZIPs restore as active chats.
+
+If Codex or Work is already open and a restored chat is missing, reopen the desktop app and look in its active or archived history. Use the original account for account-scoped chats. Import restores local chat history only, and keeps existing chats intact.
 
 ## Which chats appear?
 

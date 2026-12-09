@@ -1,34 +1,48 @@
 # Codex Local Chats Exporter
 
-A small Windows desktop app for exporting an individual Codex or ChatGPT Work chat from local storage.
+Export an individual Codex or ChatGPT Work chat to a ZIP. This portable Windows app finds active and archived chats saved on your computer, including compressed history. It works offline and reads the chat store without modifying it.
 
-1. Open the app. It scans the local Codex folder and lists active and archived chats.
-2. Use **Search** to find a chat by title, app, or ID.
-3. Select a chat, click **Export ZIP**, and choose where to save it.
+[**Download for Windows (x64)**](https://github.com/im24a-gesztelyif/CodexLocalChatsExporter/releases/latest/download/CodexLocalChatsExporter-windows-x64.zip) · [Release notes and checksum](https://github.com/im24a-gesztelyif/CodexLocalChatsExporter/releases/latest)
+
+![The exporter showing example Codex and Work chats with a search field and an Export ZIP button](docs/screenshot.png)
+
+## Export a chat
+
+1. Extract the downloaded ZIP and open `CodexLocalChatsExporter.exe`. No installation or Python setup is required.
+2. Find your chat by title, app, or chat ID. Click **Refresh** to rescan after starting or archiving a chat.
+3. Select the chat, click **Export ZIP**, and choose where to save it.
+
+| File | Contents |
+| --- | --- |
+| `transcript.md` | Readable user and assistant messages in Markdown. |
+| `history.jsonl` | Saved chat records, including retained earlier history for linked chats. These records may contain prompts, tool output, file paths, and other private details. Review the ZIP before sharing it. |
+
+## Which chats appear?
+
+The app scans `%USERPROFILE%\.codex` or the location set by `CODEX_HOME`. It shows chats with a local session file, so cloud-only chats are unavailable. Standalone workspace files and attachments are outside the export. Local chat formats may change in future Codex or Work versions.
+
+If the list is empty, check the folder shown in the app. If export reports missing earlier history, click **Refresh** and confirm that the original chat and any earlier segments are present in the local store.
 
 ## Run from source
 
-With Python 3.12 or later and Tkinter installed:
+Requires Python 3.12 or later with Tkinter and Git.
 
 ```powershell
+git clone https://github.com/im24a-gesztelyif/CodexLocalChatsExporter.git
+cd CodexLocalChatsExporter
 py -m pip install -r requirements.txt
-pyw exporter.pyw
+py exporter.pyw
 ```
 
-Use `py exporter.pyw` if the windowed launcher is unavailable.
-
-## What gets exported
-
-- `transcript.md` contains readable user and assistant messages.
-- `history.jsonl` contains the chat's saved records, including retained history from earlier segments when applicable. These records can include tool calls, tool output, and other private details.
-
-The app reads `%USERPROFILE%\.codex` by default, or the folder set by `CODEX_HOME`. It opens the chat store read-only and works offline. The list includes Work chats that have local session files. Cloud-only chats and standalone workspace files or attachments are outside the export.
-
-## Build a portable executable
+Build the portable executable with PyInstaller.
 
 ```powershell
-py -m pip install -r requirements.txt pyinstaller
+py -m pip install pyinstaller
 py -m PyInstaller --onefile --windowed --name CodexLocalChatsExporter exporter.pyw
 ```
 
-Open `dist\CodexLocalChatsExporter.exe`.
+The executable is written to `dist\CodexLocalChatsExporter.exe`.
+
+## License and issues
+
+The project is [MIT licensed](LICENSE). This is an independent utility. For a bug report, include your Windows version, exporter version, and a short description of the steps that reproduce the issue. [Open an issue](https://github.com/im24a-gesztelyif/CodexLocalChatsExporter/issues/new)
